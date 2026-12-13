@@ -1,0 +1,10 @@
+# recordings stay out of git (they come from the shared Drive folder)
+data/
+raw/
+*.zip
+results/
+labeled_windows/
+__pycache__/
+*.pyc
+.venv/
+.DS_Store

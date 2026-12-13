@@ -1,0 +1,7 @@
+{
+  "aliases": {"malachi": "mf", "ralph": "rw"},
+  "profiles": {
+    "rw": {"wrist": "left", "stance": "orthodox"},
+    "mf": {"wrist": "right", "stance": "southpaw"}
+  }
+}
