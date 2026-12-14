@@ -6,8 +6,8 @@ wrist's classes or none (punchclf.predict_allowed).
 
 Freestyle filenames only give totals, so the score compares predicted vs true punch counts:
   mix match = how much the predicted punch mix overlaps the true mix (1.0 = identical).
-Off-hand punches (crosses: the rear hand has no watch) are left out of training and of the true counts
-unless --use-off-hand.
+Off-hand punches (crosses: the rear hand has no watch) are trained on and counted by default; --no-use-off-hand
+leaves them out. Freestyle detection uses each person's detector settings (punchclf.freestyle_detector).
 
 Self-training (handoff step 6, --self-train N rounds, default 2): label each freestyle session's windows so the
 counts match its filename exactly (punchclf.constrained_labels; extra detections become none), add those windows
@@ -33,8 +33,8 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 
-from punchclf import (DET_DEFAULT, DET_FREESTYLE, DET_SINGLE, LABELED_WINDOWS, NONE, OFF_HAND, PROFILE_CLASSES,
-                      ROOT, allowed_classes, clear_windows, constrained_labels, predict_allowed, punch_windows, recordings,
+from punchclf import (DET_SINGLE, LABELED_WINDOWS, NONE, OFF_HAND, PROFILE_CLASSES,
+                      ROOT, allowed_classes, clear_windows, freestyle_detector, constrained_labels, predict_allowed, punch_windows, recordings,
                       save_windows, watch_counts)
 
 
@@ -51,7 +51,7 @@ def main():
     ap.add_argument("--no-windows", action="store_true", help="don't save labeled freestyle windows")
     ap.add_argument("--self-train", type=int, default=2, help="rounds of count-constrained self-training (0 = off)")
     ap.add_argument("--folds", type=int, default=5, help="freestyle session folds for scoring self-training")
-    ap.add_argument("--use-off-hand", action="store_true",
+    ap.add_argument("--use-off-hand", action=argparse.BooleanOptionalAction, default=True,
                     help=f"train on and count off-hand classes ({', '.join(sorted(OFF_HAND))})")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
@@ -71,7 +71,7 @@ def main():
         parts.append(f)
         print(f"train  {r['name']:45s} {len(f):3d} punches found (name says {sum(r['counts'].values())})")
     for r in nones:
-        f, _ = punch_windows(r["path"], DET_DEFAULT)
+        f, _ = punch_windows(r["path"], freestyle_detector(r["person"]))
         f["label"], f["person"] = NONE, r["person"]
         parts.append(f)
         print(f"train  {r['name']:45s} {len(f):3d} detections -> {NONE}")
@@ -79,7 +79,7 @@ def main():
     cols = [c for c in train.columns if c not in ("label", "person")]
     print("\ntraining windows per class:", train.label.value_counts().to_dict())
 
-    free = {r["name"]: (r, *punch_windows(r["path"], DET_FREESTYLE)) for r in frees}   # (rec, feats, times)
+    free = {r["name"]: (r, *punch_windows(r["path"], freestyle_detector(r["person"]))) for r in frees}  # (rec, feats, times)
     punch_classes = sorted({c for r in frees for c in allowed_classes(r["wrist"], r["stance"], off)} - {NONE})
     base = train[cols + ["label"]]
 
