@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punch Live</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#17191e; --text:#f2f2f2; --muted:#8a8f98;
+          --jab:#3fb6ff; --cross:#ff5c7a; --hook:#ffb02e; --uppercut:#7ee081; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system, "Helvetica Neue", Arial, sans-serif;
+         min-height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; justify-content:space-between; align-items:center; padding:16px 24px; color:var(--muted); font-size:14px; }
+  header b { color:var(--text); letter-spacing:.08em; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#555; margin-right:6px; vertical-align:middle; }
+  .dot.live { background:#3ddc84; box-shadow:0 0 8px #3ddc84; }
+  main { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; }
+  #label { font-size:min(22vw, 220px); font-weight:900; letter-spacing:.02em; line-height:1; color:#2a2d33;
+           transition:transform .08s ease-out, color .15s; }
+  #label.hit { transform:scale(1.12); }
+  #sub { color:var(--muted); font-size:18px; height:24px; }
+  .counts { display:grid; grid-template-columns:repeat(4, minmax(110px, 1fr)); gap:12px; padding:0 24px 18px; width:min(900px, 100%); margin:0 auto; }
+  .count { background:var(--panel); border-radius:14px; padding:14px 16px; border-top:4px solid; }
+  .count .n { font-size:40px; font-weight:800; }
+  .count .k { color:var(--muted); font-size:13px; text-transform:uppercase; letter-spacing:.1em; }
+  #history { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; padding:0 24px 24px; min-height:40px; }
+  .chip { padding:5px 10px; border-radius:999px; font-size:13px; font-weight:700; color:#0e0f12; }
+  button { background:var(--panel); color:var(--muted); border:1px solid #2a2d33; border-radius:8px; padding:6px 12px; cursor:pointer; font-size:13px; }
+  button:hover { color:var(--text); }
+</style>
+</head>
+<body>
+<header>
+  <div><b>PUNCH LIVE</b></div>
+  <div><span id="dot" class="dot"></span><span id="status">waiting for watch data…</span>
+       &nbsp; <button onclick="resetCounts()">Reset</button></div>
+</header>
+<main>
+  <div id="label">READY</div>
+  <div id="sub">throw a punch</div>
+</main>
+<section class="counts" id="counts"></section>
+<section id="history"></section>
+<script>
+const KINDS = ["jab", "cross", "hook", "uppercut"];
+const color = k => getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim();
+let counts = Object.fromEntries(KINDS.map(k => [k, 0]));
+const countsEl = document.getElementById("counts");
+function drawCounts() {
+  countsEl.innerHTML = KINDS.map(k =>
+    `<div class="count" style="border-color:${color(k)}"><div class="n">${counts[k]}</div><div class="k">${k}</div></div>`).join("");
+}
+function resetCounts() { counts = Object.fromEntries(KINDS.map(k => [k, 0])); drawCounts();
+  document.getElementById("history").innerHTML = ""; }
+drawCounts();
+
+const label = document.getElementById("label"), sub = document.getElementById("sub");
+const es = new EventSource("/events");
+es.onmessage = e => {
+  const p = JSON.parse(e.data);
+  counts[p.label] = (counts[p.label] || 0) + 1; drawCounts();
+  label.textContent = p.label.toUpperCase();
+  label.style.color = color(p.label);
+  label.classList.add("hit"); setTimeout(() => label.classList.remove("hit"), 120);
+  sub.textContent = `${Math.round(p.confidence * 100)}% sure` + (p.latency_s != null ? ` · ${p.latency_s}s delay` : "");
+  const chip = document.createElement("span");
+  chip.className = "chip"; chip.style.background = color(p.label); chip.textContent = p.label;
+  const h = document.getElementById("history"); h.prepend(chip);
+  while (h.children.length > 30) h.lastChild.remove();
+  clearTimeout(window._fade); window._fade = setTimeout(() => { label.style.color = "#2a2d33"; }, 1500);
+};
+
+async function poll() {
+  try {
+    const s = await (await fetch("/status")).json();
+    const live = s.seconds_since_data !== null && s.seconds_since_data < 3;
+    document.getElementById("dot").className = "dot" + (live ? " live" : "");
+    document.getElementById("status").textContent = live
+      ? `receiving · ${s.samples} samples · ${s.punches} punches`
+      : (s.samples ? `no data for ${s.seconds_since_data}s` : "waiting for watch data…");
+  } catch (e) { document.getElementById("status").textContent = "server not running"; }
+}
+setInterval(poll, 1000); poll();
+</script>
+</body>
+</html>

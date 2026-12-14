@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punch Cam</title>
+<style>
+  :root { --bg:#0e0f12; --panel:#17191e; --line:#262931; --text:#f2f2f2; --muted:#8a8f98;
+          --jab:#3fb6ff; --cross:#ff5c7a; --hook:#ffb02e; --uppercut:#7ee081; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system, "Helvetica Neue", Arial, sans-serif; }
+  header { display:flex; flex-wrap:wrap; gap:14px; align-items:center; justify-content:space-between; padding:14px 22px; color:var(--muted); font-size:14px; }
+  header b { color:var(--text); letter-spacing:.08em; }
+  select, input[type=text] { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:6px 8px; font-size:13px; }
+  button { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 12px; cursor:pointer; font-size:13px; }
+  button:hover { border-color:#3a3e48; }
+  button.primary { background:#f2f2f2; color:#0e0f12; border-color:#f2f2f2; font-weight:700; }
+  .wrap { display:grid; grid-template-columns: minmax(0, 1.25fr) minmax(320px, 1fr); gap:18px; padding:0 22px 18px; }
+  @media (max-width: 900px) { .wrap { grid-template-columns: 1fr; } }
+  .cam { position:relative; background:#000; border-radius:14px; overflow:hidden; aspect-ratio: 4/3; }
+  .cam canvas { width:100%; height:100%; display:block; }
+  .cam .overlay { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:var(--muted); text-align:center; padding:20px; }
+  .side { display:flex; flex-direction:column; gap:14px; }
+  .panel { background:var(--panel); border-radius:14px; padding:16px; }
+  #label { font-size:clamp(40px, 5.6vw, 92px); white-space:nowrap; overflow:hidden; font-weight:900; line-height:1; color:#2a2d33; transition:transform .08s, color .15s; }
+  #label.hit { transform:scale(1.1); }
+  #sub { color:var(--muted); font-size:14px; margin-top:6px; min-height:18px; }
+  .counts { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+  .count { border-top:3px solid; background:#121418; border-radius:10px; padding:10px; }
+  .count .n { font-size:28px; font-weight:800; } .count .k { color:var(--muted); font-size:11px; letter-spacing:.1em; text-transform:uppercase; }
+  #history { display:flex; flex-wrap:wrap; gap:5px; margin-top:10px; min-height:26px; }
+  .chip { padding:3px 9px; border-radius:999px; font-size:12px; font-weight:700; color:#0e0f12; }
+  .meter { display:flex; align-items:center; gap:8px; font-size:12px; color:var(--muted); margin:6px 0; }
+  .bar { flex:1; height:10px; background:#121418; border-radius:5px; position:relative; overflow:hidden; }
+  .bar i { position:absolute; left:0; top:0; bottom:0; background:#5b6170; width:0; transition:width .05s; }
+  .bar b { position:absolute; top:-2px; bottom:-2px; width:2px; background:#f2f2f2; }
+  h3 { font-size:13px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:10px; font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  .rec { border-width:2px; }
+  .rec.on { color:#0e0f12; font-weight:700; }
+  .note { color:var(--muted); font-size:12px; line-height:1.5; margin-top:8px; }
+  #selftest { font-size:12px; color:var(--muted); margin-top:8px; white-space:pre; font-family:ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <div><b>PUNCH CAM</b> <span id="status">camera off</span></div>
+  <div class="row">
+    Stance <select id="stance"><option value="orthodox">Orthodox (left lead)</option><option value="southpaw">Southpaw (right lead)</option></select>
+    Model <select id="mode"><option value="auto">Auto</option><option value="rules">Rules only</option><option value="trained">Trained only</option></select>
+    <span id="using"></span>
+  </div>
+</header>
+
+<div class="wrap">
+  <div>
+    <div class="cam">
+      <canvas id="canvas" width="640" height="480"></canvas>
+      <div class="overlay" id="overlay">
+        <div>Stand back so your head, shoulders, arms and hips are in frame.<br>Side-on or at an angle works better than facing the camera straight on.</div>
+        <button class="primary" id="start">Start camera</button>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h3>Wrist speed</h3>
+      <div class="meter">Lead <div class="bar"><i id="mLead"></i><b id="tLead"></b></div></div>
+      <div class="meter">Rear <div class="bar"><i id="mRear"></i><b id="tRear"></b></div></div>
+      <div class="meter">Trigger <input id="thresh" type="range" min="0.5" max="4" step="0.1" value="1.2" style="flex:1"> <span id="threshV">1.2 m/s</span></div>
+      <div class="note">A punch starts when a wrist goes past the white line, and is only labelled once your arm has gone out and come back. Small movements and standing still are ignored. Lower the line if fast punches are missed.</div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="panel">
+      <div id="label">READY</div>
+      <div id="sub">throw a punch</div>
+    </div>
+    <div class="panel">
+      <div class="counts" id="counts"></div>
+      <div id="history"></div>
+      <div class="row" style="margin-top:10px"><button id="reset">Reset counts</button></div>
+    </div>
+    <div class="panel">
+      <h3>Train on your punches</h3>
+      <div class="row" style="margin-bottom:10px">Name <input type="text" id="person" placeholder="e.g. mf" size="8"></div>
+      <div class="row" id="recButtons"></div>
+      <div class="note" id="trainInfo"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="undo">Undo last</button>
+        <button id="test">Check accuracy</button>
+        <button id="export">Export</button>
+        <label><button id="importBtn" type="button">Import</button><input type="file" id="import" accept=".json" multiple hidden></label>
+        <button id="clear">Clear all</button>
+      </div>
+      <div id="selftest"></div>
+      <div class="note">Tap a punch type, throw about 20 of only that punch with a pause between each, then tap it again to stop.
+        Export to share with friends, Import their files to train on everyone's punches.</div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { PoseLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/vision_bundle.mjs";
+import { Detector, features, ruleClassify, isRealPunch, KNN, KINDS, toFrame } from "./punchcam.js";
+
+const $ = (id) => document.getElementById(id);
+const color = (k) => getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim();
+const STORE = "punchcam.v2";  // v2: punches are measured out-and-back, so v1 recordings are not comparable
+
+// ---------- saved state ----------
+let samples = [];
+try { samples = JSON.parse(localStorage.getItem(STORE) || "[]"); } catch (e) { samples = []; }
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(samples)); } catch (e) {} };
+try { $("person").value = localStorage.getItem(STORE + ".person") || ""; $("stance").value = localStorage.getItem(STORE + ".stance") || "orthodox"; } catch (e) {}
+$("person").onchange = () => { try { localStorage.setItem(STORE + ".person", $("person").value); } catch (e) {} };
+$("stance").onchange = () => { try { localStorage.setItem(STORE + ".stance", $("stance").value); } catch (e) {} };
+
+let model = null;
+function rebuild() {
+  const per = Object.fromEntries(KINDS.map((k) => [k, samples.filter((s) => s.label === k).length]));
+  const ready = KINDS.filter((k) => per[k] >= 5);
+  model = ready.length >= 2 ? new KNN(samples.filter((s) => ready.includes(s.label))) : null;
+  const people = [...new Set(samples.map((s) => s.person || "?"))];
+  $("trainInfo").textContent = `Recorded: ${KINDS.map((k) => `${k} ${per[k]}`).join(" · ")}` +
+    (samples.length ? ` (from ${people.join(", ")})` : "") +
+    (model ? `. Trained model uses: ${ready.join(", ")}.` : ". Need 5+ of at least two punch types to train.");
+  const mode = $("mode").value;
+  $("using").textContent = mode === "rules" || !model ? "· using rules" : `· using your ${model.samples.length} recorded punches`;
+  drawRecButtons(per);
+}
+$("mode").onchange = rebuild;
+
+// ---------- recording buttons ----------
+let recording = null;
+function drawRecButtons(per) {
+  $("recButtons").innerHTML = "";
+  for (const k of KINDS) {
+    const b = document.createElement("button");
+    b.className = "rec" + (recording === k ? " on" : "");
+    b.style.borderColor = color(k);
+    if (recording === k) b.style.background = color(k);
+    b.textContent = recording === k ? `● Recording ${k} (${per[k]})` : `Record ${k}`;
+    b.onclick = () => { recording = recording === k ? null : k; rebuild(); };
+    $("recButtons").appendChild(b);
+  }
+}
+$("undo").onclick = () => { samples.pop(); save(); rebuild(); };
+$("clear").onclick = () => { if (confirm("Delete all recorded punches on this computer?")) { samples = []; save(); rebuild(); } };
+$("test").onclick = () => {
+  if (!model) { $("selftest").textContent = "Record at least 5 of two punch types first."; return; }
+  const r = model.selfTest(); const ks = model.classes();
+  let s = `Leave-one-out accuracy: ${(r.accuracy * 100).toFixed(0)}% on ${r.n} punches\n` + "true \\ predicted".padEnd(17) + ks.map((k) => k.slice(0, 5).padStart(7)).join("") + "\n";
+  for (const t of ks) s += t.padEnd(17) + ks.map((p) => String((r.confusion[t] || {})[p] || 0).padStart(7)).join("") + "\n";
+  $("selftest").textContent = s;
+};
+$("export").onclick = () => {
+  const blob = new Blob([JSON.stringify({ app: "punch-cam", version: 1, exported: new Date().toISOString(), samples }, null, 1)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `punch-cam-${($("person").value || "data").replace(/[^a-z0-9_-]/gi, "")}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$("importBtn").onclick = () => $("import").click();
+$("import").onchange = async (e) => {
+  let added = 0;
+  for (const f of e.target.files) {
+    try {
+      const d = JSON.parse(await f.text());
+      for (const s of d.samples || []) if (KINDS.includes(s.label) && Array.isArray(s.vec)) { samples.push(s); added++; }
+    } catch (err) { alert(`Couldn't read ${f.name}`); }
+  }
+  save(); rebuild(); $("selftest").textContent = `Imported ${added} punches.`; e.target.value = "";
+};
+
+// ---------- live display ----------
+let counts = Object.fromEntries(KINDS.map((k) => [k, 0]));
+function drawCounts() {
+  $("counts").innerHTML = KINDS.map((k) => `<div class="count" style="border-color:${color(k)}"><div class="n">${counts[k]}</div><div class="k">${k}</div></div>`).join("");
+}
+$("reset").onclick = () => { counts = Object.fromEntries(KINDS.map((k) => [k, 0])); drawCounts(); $("history").innerHTML = ""; };
+drawCounts(); rebuild();
+
+function show(label, text, isSave) {
+  $("label").textContent = (isSave ? "+ " : "") + label.toUpperCase();
+  $("label").style.color = color(label);
+  $("label").classList.add("hit"); setTimeout(() => $("label").classList.remove("hit"), 120);
+  $("sub").textContent = text;
+  clearTimeout(window._fade); window._fade = setTimeout(() => { $("label").style.color = "#2a2d33"; }, 1500);
+}
+
+// ---------- camera + pose ----------
+const detector = new Detector();
+$("thresh").oninput = () => { detector.threshold = +$("thresh").value; $("threshV").textContent = `${detector.threshold.toFixed(1)} m/s`; placeThreshold(); };
+const MAXV = 6;
+function placeThreshold() { for (const id of ["tLead", "tRear"]) $(id).style.left = `${(detector.threshold / MAXV) * 100}%`; }
+placeThreshold();
+
+let landmarker, video, drawer, ctx, flash = null;
+$("start").onclick = async () => {
+  $("overlay").innerHTML = "<div>Loading pose model…</div>";
+  try {
+    const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.4.0/wasm");
+    landmarker = await PoseLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task", delegate: "GPU" },
+      runningMode: "VIDEO", numPoses: 1,
+    });
+  } catch (e) {
+    $("overlay").innerHTML = `<div>Couldn't load the pose model. It downloads from the internet the first time.<br><small>${e.message || e}</small></div>`; return;
+  }
+  try {
+    video = document.createElement("video"); video.playsInline = true; video.muted = true;
+    video.srcObject = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, frameRate: { ideal: 60 } }, audio: false });
+    await video.play();
+  } catch (e) {
+    $("overlay").innerHTML = `<div>Camera blocked: ${e.message || e}.<br>Allow camera access for this page (and run it from http://localhost, not a file).</div>`; return;
+  }
+  $("overlay").remove();
+  const canvas = $("canvas"); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+  ctx = canvas.getContext("2d"); drawer = new DrawingUtils(ctx);
+  requestAnimationFrame(loop);
+};
+
+let lastVideoTime = -1, fpsT = performance.now(), fpsN = 0, fps = 0;
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  const now = performance.now();
+  const res = landmarker.detectForVideo(video, now);
+  const w = ctx.canvas.width, h = ctx.canvas.height;
+  ctx.save(); ctx.translate(w, 0); ctx.scale(-1, 1);          // mirror so it feels like a mirror
+  ctx.drawImage(video, 0, 0, w, h);
+  const lm = res.landmarks?.[0], wl = res.worldLandmarks?.[0];
+  if (lm) {
+    drawer.drawConnectors(lm, PoseLandmarker.POSE_CONNECTIONS, { color: "rgba(255,255,255,0.55)", lineWidth: 3 });
+    drawer.drawLandmarks([lm[15], lm[16], lm[13], lm[14]], { color: "#ffffff", radius: 4 });
+    if (flash && now - flash.at < 350) {
+      const p = lm[flash.side === "L" ? 15 : 16];
+      ctx.beginPath(); ctx.arc(p.x * w, p.y * h, 26, 0, Math.PI * 2); ctx.fillStyle = flash.color + "aa"; ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  fpsN++; if (now - fpsT > 1000) { fps = fpsN; fpsN = 0; fpsT = now; }
+  $("status").textContent = `· camera on · ${fps} fps · ${lm ? "body found" : "no body in frame"}`;
+  if (!wl) return;
+
+  const frame = toFrame(now / 1000, wl);
+  const events = detector.push(frame);
+  const stance = $("stance").value, lead = stance === "southpaw" ? "R" : "L";
+  const last = detector.frames[detector.frames.length - 1];
+  if (last && last.L.speed !== undefined) {
+    $("mLead").style.width = `${Math.min(100, (last[lead].speed / MAXV) * 100)}%`;
+    $("mRear").style.width = `${Math.min(100, (last[lead === "L" ? "R" : "L"].speed / MAXV) * 100)}%`;
+  }
+  for (const ev of events) {
+    const ft = features(ev, stance);
+    if (!isRealPunch(ft.named)) continue;          // a twitch or tracking noise, not a punch
+    if (recording) {
+      samples.push({ label: recording, vec: ft.vec, named: ft.named, person: $("person").value || "", stance, at: Date.now() });
+      save(); rebuild();
+      flash = { side: ev.side, color: color(recording), at: now };
+      show(recording, `saved · ${samples.filter((s) => s.label === recording).length} ${recording}s recorded`, true);
+      continue;
+    }
+    const mode = $("mode").value;
+    let label, conf = null;
+    if (model && mode !== "rules") ({ label, confidence: conf } = model.predict(ft.vec));
+    else if (mode === "trained") continue;
+    else label = ruleClassify(ft.named);
+    if (!label) continue;                          // didn't clearly look like any punch: show nothing
+    counts[label]++; drawCounts();
+    flash = { side: ev.side, color: color(label), at: now };
+    show(label, (conf !== null ? `${Math.round(conf * 100)}% sure · ` : "rules · ") + `${ev.side === lead ? "lead" : "rear"} hand · ${ev.speed.toFixed(1)} m/s`);
+    const chip = document.createElement("span"); chip.className = "chip"; chip.style.background = color(label); chip.textContent = label;
+    $("history").prepend(chip); while ($("history").children.length > 30) $("history").lastChild.remove();
+  }
+}
+</script>
+</body>
+</html>

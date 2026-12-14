@@ -82,6 +82,12 @@ they're left out of training and of the true counts unless `train_eval.py --use-
 ever labeled with its own wrist's classes or `none` (`punchclf.predict_allowed`). Add every new teammate to
 `people.json` with their wrist and stance before running `prepare_data.py`.
 
+## Live demo
+
+`live/` shows each punch on the laptop screen about half a second after it's thrown (Apple Watch → Sensor
+Logger HTTP streaming → `live/live_server.py` → browser). `live/camera/` is a webcam version that needs no watch.
+See `live/README.md`. It uses its own, older model (`live/train_windows.csv`), not the one `train_eval.py` saves.
+
 ## Recording more data
 
 1. Start the recording **on the watch** in Sensor Logger and export as **Zipped CSV**.
