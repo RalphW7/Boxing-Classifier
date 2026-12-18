@@ -19,7 +19,9 @@ Use DET for freestyle recordings. For drilled single-punch sessions, keep v1's D
 import numpy as np
 from scipy.signal import find_peaks
 
-DET = dict(smooth_s=0.08, acc_w=4, height_frac=0.4, min_gap_s=0.3, floor=1.5,
+# smooth_s 0.07 = 7 samples at 100 Hz. The settings were tuned on raw ~99.66 Hz data, where 0.08 s rounded down
+# to 7 samples; after resampling to exactly 100 Hz, 0.08 s would be 8 samples and miss more punches.
+DET = dict(smooth_s=0.07, acc_w=4, height_frac=0.4, min_gap_s=0.3, floor=1.5,
            valley_ratio=0.5, return_ratio=0.7, return_win_s=0.8)
 
 

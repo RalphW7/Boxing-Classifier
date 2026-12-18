@@ -34,7 +34,7 @@ import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
 
 from punchclf import (DET_DEFAULT, DET_FREESTYLE, DET_SINGLE, NONE, OFF_HAND, ROOT, WINDOW_HALF_S,
-                      allowed_classes, constrained_labels, detect, predict_allowed, recordings, watch_counts)
+                      allowed_classes, constrained_labels, detect, predict_allowed, read_wrist, recordings, watch_counts)
 
 PERSON = "rw"
 WRIST, STANCE = "left", "orthodox"
@@ -48,7 +48,7 @@ SHAPE_POINTS = 10
 
 def windows(path, det):
     """Detect punches and cut the same +-WINDOW_HALF_S windows train_eval.py uses, as DataFrames."""
-    w = pd.read_csv(os.path.join(path, "WristMotion.csv"))
+    w = read_wrist(path)
     t = w.seconds_elapsed.values
     p, fs = detect(t, w[ROT].values, w[ACC].values, **det)
     h = int(WINDOW_HALF_S * fs)

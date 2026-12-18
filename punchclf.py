@@ -7,7 +7,7 @@ import re
 import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
-from scipy.signal import find_peaks
+from scipy.signal import butter, find_peaks, sosfiltfilt
 
 import detector_v2
 
@@ -40,11 +40,23 @@ LABELED_WINDOWS = os.path.join(ROOT, "labeled_windows")  # <class>/<session>_wNN
 # v2 (detector_v2.py: dip rule + return-to-guard rule) is the default.
 # Drilled sessions keep v1 with a 0.8 s gap: no v2 setting matched it on Malachi's drilled data,
 # because his drilled punches have a separate return-to-guard peak ~0.5 s later (see handoff.md section 5).
-DET_V1_FREESTYLE = dict(method="v1", smooth_s=0.08, acc_w=4, height_frac=0.4, min_gap_s=0.3, floor=1.5)
-DET_SINGLE = dict(method="v1", smooth_s=0.08, acc_w=4, height_frac=0.5, min_gap_s=0.8, floor=1.5)
+DET_V1_FREESTYLE = dict(method="v1", smooth_s=0.07, acc_w=4, height_frac=0.4, min_gap_s=0.3, floor=1.5)
+DET_SINGLE = dict(method="v1", smooth_s=0.07,  # 7 samples, as tuned (see detector_v2.DET)
+                  acc_w=4, height_frac=0.5, min_gap_s=0.8, floor=1.5)
 DET_FREESTYLE = dict(method="v2", **detector_v2.DET)
 DET_DEFAULT = DET_FREESTYLE
 WINDOW_HALF_S = 0.25  # features use +-0.25 s around each punch
+
+# Preprocessing (handoff pipeline step 1), applied by read_wrist() to every recording before detection and windows:
+#   resample all columns to a uniform RESAMPLE_HZ grid (Sensor Logger runs at ~99.6-100.5 Hz with occasional gaps),
+#   zero-phase low-pass LOWPASS_HZ on rotation rate, user acceleration and gravity, and trim TRIM_S from each end
+#   (watch start/stop taps). Only WristMotion.csv is used, so there are no other sensors to merge.
+# Set PREPROCESS = False to get the raw samples back.
+PREPROCESS = True
+RESAMPLE_HZ = 100.0
+LOWPASS_HZ = 20.0
+LOWPASS_ORDER = 4
+TRIM_S = 0.5
 
 COUNT_RE = re.compile(r"(jab|cross|hook|uppercut)s?_?(\d+)", re.I)
 PEOPLE_JSON = os.path.join(ROOT, "people.json")
@@ -123,9 +135,52 @@ def watch_counts(counts, include_off_hand=False):
 # ---------- recordings ----------
 
 
-def load(path):
-    """Read WristMotion.csv from a recording folder."""
+MOTION_COLS = ["rotationRateX", "rotationRateY", "rotationRateZ", "accelerationX", "accelerationY",
+               "accelerationZ", "gravityX", "gravityY", "gravityZ"]
+ANGLE_COLS = ["pitch", "roll", "yaw"]
+
+
+def preprocess(w):
+    """Resample to a uniform grid, low-pass the motion columns, trim the ends. Returns a new DataFrame with the
+    same columns; seconds_elapsed is the new uniform time base."""
+    t = w.seconds_elapsed.values
+    keep = np.r_[True, np.diff(t) > 0]                       # drop repeated / out-of-order timestamps
+    w, t = w[keep], t[keep]
+    tn = np.arange(t[0], t[-1], 1.0 / RESAMPLE_HZ)
+    out = {"seconds_elapsed": tn}
+    for c in w.columns:
+        if c == "seconds_elapsed" or not np.issubdtype(w[c].dtype, np.number):
+            continue
+        v = w[c].values.astype(float)
+        if c in ANGLE_COLS:                                   # interpolate angles without jumps at +-pi
+            out[c] = (np.interp(tn, t, np.unwrap(v)) + np.pi) % (2 * np.pi) - np.pi
+        else:
+            out[c] = np.interp(tn, t, v)
+    if {"quaternionW", "quaternionX", "quaternionY", "quaternionZ"} <= out.keys():
+        q = np.stack([out[k] for k in ("quaternionW", "quaternionX", "quaternionY", "quaternionZ")])
+        q /= np.linalg.norm(q, axis=0)
+        for k, row in zip(("quaternionW", "quaternionX", "quaternionY", "quaternionZ"), q):
+            out[k] = row
+    sos = butter(LOWPASS_ORDER, LOWPASS_HZ, fs=RESAMPLE_HZ, output="sos")
+    for c in MOTION_COLS:
+        if c in out:
+            out[c] = sosfiltfilt(sos, out[c])
+    if "time" in w.columns:
+        out["time"] = out["time"].astype(np.int64)
+    n = int(round(TRIM_S * RESAMPLE_HZ))
+    df = pd.DataFrame(out)[[c for c in w.columns if c in out]]
+    return df.iloc[n:len(df) - n].reset_index(drop=True)
+
+
+def read_wrist(path):
+    """WristMotion.csv of a recording folder, preprocessed unless PREPROCESS is False."""
     w = pd.read_csv(os.path.join(path, "WristMotion.csv"))
+    return preprocess(w) if PREPROCESS else w
+
+
+def load(path):
+    """Read WristMotion.csv from a recording folder (preprocessed, see read_wrist)."""
+    w = read_wrist(path)
     t = w.seconds_elapsed.values
     rr = w[["rotationRateX", "rotationRateY", "rotationRateZ"]].values   # rad/s
     ua = w[["accelerationX", "accelerationY", "accelerationZ"]].values   # g, gravity removed
@@ -299,7 +354,7 @@ def save_windows(path, session, times, labels, out_dir=LABELED_WINDOWS, probs=No
     out_dir/index.csv lists every saved window.
     Saving a session again replaces its earlier windows.
     """
-    w = pd.read_csv(os.path.join(path, "WristMotion.csv"))
+    w = read_wrist(path)
     t = w.seconds_elapsed.values
     fs = 1.0 / np.median(np.diff(t))
     h = int(half_s * fs)
