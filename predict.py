@@ -17,8 +17,8 @@ import zipfile
 
 import joblib
 
-from punchclf import (DET_DEFAULT, LABELED_WINDOWS, NONE, ROOT, allowed_classes, person_id, predict_allowed, profile,
-                      punch_windows, save_windows)
+from punchclf import (LABELED_WINDOWS, NONE, ROOT, allowed_classes, freestyle_detector, person_id, predict_allowed,
+                      profile, punch_windows, save_windows)
 
 
 def main():
@@ -53,7 +53,7 @@ def main():
                 fh.write(zf.read(name))
         path = tmp
     try:
-        feats, times = punch_windows(path, DET_DEFAULT)  # detector v2
+        feats, times = punch_windows(path, freestyle_detector(person))  # detector v2 + person's settings
         pred, prob, cls = predict_allowed(model, feats[bundle["cols"]], allowed) if len(feats) else ([], None, [])
         if args.save_windows and len(feats):
             save_windows(path, session, times, pred, args.save_windows, probs=prob, classes=cls,

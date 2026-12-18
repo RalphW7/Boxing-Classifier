@@ -24,9 +24,10 @@ PROFILE_CLASSES = {
     ("right", "southpaw"): {"jab": "southpaw_jab", "hook": "right_hook", "uppercut": "right_uppercut",
                             "cross": "southpaw_cross"},
 }
-# Crosses come from the rear hand, which has no watch. Their sessions only show the watch hand's guard
-# moving, so by default they are kept out of training and out of the true counts. Pass include_off_hand=True
-# (train_eval.py --use-off-hand) to use them as classes, e.g. once Malachi confirms what Southpaw_Crosses holds.
+# Crosses come from the rear hand, which has no watch. The watch only sees the lead hand reacting, about 4x
+# weaker than a jab or hook, so a person whose crosses should be found needs a lower freestyle detector
+# threshold (people.json "profiles" -> "detector", see freestyle_detector). train_eval.py trains on and counts
+# them by default; pass --no-use-off-hand to leave them out (include_off_hand=False here).
 OFF_HAND = {"orthodox_cross", "southpaw_cross"}
 NONE = "none"  # detections that are not a watch-hand punch (No_Punches sessions)
 CLASSES = sorted({c for m in PROFILE_CLASSES.values() for c in m.values()}) + [NONE]
@@ -78,6 +79,20 @@ def profile(person):
     if (p["wrist"], p["stance"]) not in PROFILE_CLASSES:
         raise ValueError(f"{person!r}: no classes defined for {p['wrist']} wrist + {p['stance']} in PROFILE_CLASSES")
     return dict(wrist=p["wrist"], stance=p["stance"])
+
+
+def freestyle_detector(person):
+    """Freestyle detector config for this person: DET_FREESTYLE with their people.json "detector" overrides.
+
+    e.g. "mf": {..., "detector": {"height_frac": 0.08}} lowers mf's threshold so the weak watch-hand motion of
+    an off-hand cross is still detected (tuned with mf_cross.py). People without overrides get DET_FREESTYLE.
+    """
+    p = {k.lower(): v for k, v in _people_json().get("profiles", {}).items()}.get(person, {})
+    over = p.get("detector", {})
+    unknown = set(over) - set(DET_FREESTYLE)
+    if unknown:
+        raise ValueError(f"{person!r}: unknown detector settings {sorted(unknown)} in people.json")
+    return dict(DET_FREESTYLE, **over)
 
 
 def word_counts(name):

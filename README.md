@@ -77,8 +77,11 @@ watch wrist and stance (`"profiles"`), and `punchclf.PROFILE_CLASSES` turns file
 | rw | left, orthodox | `left_jab` | `left_hook` | `left_uppercut` | `orthodox_cross` (off-hand) |
 | mf | right, southpaw | `southpaw_jab` | `right_hook` | `right_uppercut` | `southpaw_cross` (off-hand) |
 
-Plus `none` from no-punch sessions (`<person>_noPunches`). Crosses come from the hand without the watch, so
-they're left out of training and of the true counts unless `train_eval.py --use-off-hand`. A window is only
+Plus `none` from no-punch sessions (`<person>_noPunches`). Crosses come from the hand without the watch, so the
+watch only sees the lead hand react, about 4x weaker than a jab or hook. To still detect them, a person can get
+their own freestyle detector settings in `people.json` (`"detector"`, e.g. mf uses `"height_frac": 0.08` instead
+of 0.4; tune it with `python mf_cross.py`). `train_eval.py` trains on and counts crosses by default; pass
+`--no-use-off-hand` to leave them out. A window is only
 ever labeled with its own wrist's classes or `none` (`punchclf.predict_allowed`). Add every new teammate to
 `people.json` with their wrist and stance before running `prepare_data.py`.
 
